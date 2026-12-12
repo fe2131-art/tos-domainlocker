@@ -1,0 +1,191 @@
+version: "3.8"
+
+services:
+  __APP_ID__:
+    # Domain Locker 0.3.10, a domain
+    # name portfolio manager: track
+    # domains, registrars, expiry
+    # dates, DNS records, SSL
+    # certificates and uptime, with
+    # automatic WHOIS / RDAP / DNS /
+    # SSL lookups, change history
+    # and expiration reminders,
+    # packaged unmodified from the
+    # upstream author's Docker Hub
+    # image lissy93/domain-locker:
+    # 0.3.10, version-pinned for
+    # amd64 and arm64 (verified from
+    # the Docker Hub API), not
+    # latest. Licence: MIT (upstream
+    # LICENSE bundled verbatim as
+    # upstream-LICENSE.txt); Domain
+    # Locker is by Alicia Sykes
+    # (lissy93). This package runs
+    # the self-hosted configuration
+    # only (DL_ENV_TYPE=selfHosted)
+    # with the built-in SQLite
+    # database: no Supabase, no
+    # PostgreSQL and no external
+    # database or service is needed
+    # or configured (verified live:
+    # /api/env-var reported
+    # selfHosted with the sqlite
+    # backend, and no Supabase
+    # settings were present).
+    image: lissy93/domain-locker:0.3.10
+    container_name: __APP_ID__
+    restart: unless-stopped
+    # Data layout in the app data
+    # folder: data/data is the
+    # upstream /data volume holding
+    # the SQLite database
+    # (domain-locker.db; verified
+    # live to be written there and
+    # to survive a restart), and
+    # data/config holds only the
+    # generated password file
+    # described below. Privacy:
+    # your domains, history and the
+    # generated password stay in the
+    # app data folder, and deleting
+    # that folder deletes them (a
+    # new password is generated on
+    # the next start).
+    volumes:
+      - /Volume1/DockerAppData/__APP_ID__/data/data:/data
+      - /Volume1/DockerAppData/__APP_ID__/data/config:/config
+    # Web interface only:
+    # <NAS>:18616/ (3000 inside the
+    # container); no other port is
+    # published. Authentication,
+    # verified live: the app is
+    # password-protected in this
+    # package. The wrapper below
+    # generates a random password
+    # on first start into
+    # data/config/auth-password.txt
+    # (mode 600) in the app data
+    # folder and passes it to the
+    # server as DL_AUTH_PASSWORD,
+    # so read the password from
+    # that file and keep it secret.
+    # Unauthenticated API calls and
+    # a wrong password were both
+    # rejected with 401 in testing,
+    # and the generated password
+    # logged in and kept working
+    # after a restart. There is no
+    # default password. The
+    # connection is unencrypted
+    # HTTP, so use it only on a
+    # trusted LAN and never expose
+    # port 18616 to the internet.
+    ports:
+      - "18616:3000"
+    # No secret is written in this
+    # file: the wrapper generates
+    # the password into the app
+    # data folder and hands it to
+    # the server at start.
+    # DL_ENV_TYPE=selfHosted and
+    # the SQLite path are set
+    # explicitly; the wrapper also
+    # unsets any Supabase /
+    # PostgreSQL / demo settings so
+    # the managed-service defaults
+    # can never leak in. Optional
+    # notification webhooks (ntfy /
+    # Discord / Apprise) and
+    # subdomain lookup tokens
+    # (Shodan / DNSDumpster) are
+    # not configured.
+    # Third-party API disclosure:
+    # to fetch and refresh domain
+    # data, the app itself connects
+    # out to WHOIS / RDAP servers,
+    # DNS resolvers and the domains
+    # you track (for SSL and uptime
+    # checks), sending the domain
+    # names you add; this is the
+    # core function and happens on
+    # the built-in schedule.
+    # Notification webhooks and
+    # subdomain lookups only happen
+    # if you configure them, which
+    # this package does not. The
+    # served web pages also load
+    # the upstream author's
+    # Plausible analytics script
+    # from no-track.as93.net, so
+    # your browser sends page-view
+    # data (page URL, IP address,
+    # user agent) there; block that
+    # host if you do not want this.
+    # No other analytics or
+    # telemetry was observed from
+    # the server itself.
+    environment:
+      - TZ=${TZ:-Asia/Shanghai}
+      - DL_ENV_TYPE=selfHosted
+      - DL_SQLITE_PATH=/data/domain-locker.db
+    # user: "0:0" is DELIBERATE and
+    # only for startup: the wrapper
+    # creates the generated
+    # password file and fixes
+    # ownership of the data folders
+    # for the image's unprivileged
+    # appuser (uid 100, gid 101),
+    # then drops privileges with su
+    # so the Domain Locker server
+    # itself runs as appuser, the
+    # image's own USER. Root never
+    # serves requests.
+    user: "0:0"
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        set -e
+        mkdir -p /data /config
+        if [ ! -s /config/auth-password.txt ]; then
+          printf 'Aa1%s\n' "$(od -An -N12 -tx1 /dev/urandom | tr -d ' \n')" > /config/auth-password.txt
+        fi
+        chmod 600 /config/auth-password.txt
+        chown 100:101 /data /config /config/auth-password.txt || true
+        DL_AUTH_PASSWORD="$(cat /config/auth-password.txt)"
+        export DL_AUTH_PASSWORD
+        DL_ENV_TYPE=selfHosted
+        export DL_ENV_TYPE
+        unset SUPABASE_URL SUPABASE_ANON_KEY DL_SUPABASE_PROJECT DL_PG_HOST DL_PG_PORT DL_PG_USER DL_PG_PASSWORD DL_PG_NAME DL_DEMO_USER DL_DEMO_PASS DL_API_KEY
+        HOME=/home/appuser
+        export HOME
+        exec su -m -s /bin/sh appuser -c 'exec /bin/sh ./start.sh'
+    # Healthcheck: the image ships
+    # wget (upstream Dockerfile
+    # installs it for exactly this
+    # probe) and /api/health
+    # answers HTTP 200 with the
+    # database status once the
+    # server is up (verified live;
+    # about a few seconds in
+    # testing, start_period is
+    # generous for slower NAS
+    # hardware and first-start
+    # database initialisation).
+    # Proxy variables are unset for
+    # the probe because BusyBox
+    # wget would otherwise route
+    # the loopback request through
+    # a proxy and fail (verified
+    # live).
+    healthcheck:
+      test: ["CMD-SHELL", "env -u http_proxy -u https_proxy -u HTTP_PROXY -u HTTPS_PROXY wget --spider -q http://127.0.0.1:3000/api/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+
+x-app-meta:
+  web:
+    port: 18616
+    protocol: http
