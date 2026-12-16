@@ -128,19 +128,18 @@ services:
       - TZ=${TZ:-Asia/Shanghai}
       - DL_ENV_TYPE=selfHosted
       - DL_SQLITE_PATH=/data/domain-locker.db
-    # user: "0:0" is DELIBERATE and
-    # only for startup: the wrapper
-    # creates the generated
-    # password file and fixes
-    # ownership of the data folders
-    # for the image's unprivileged
-    # appuser (uid 100, gid 101),
-    # then drops privileges with su
-    # so the Domain Locker server
-    # itself runs as appuser, the
-    # image's own USER. Root never
-    # serves requests.
-    user: "0:0"
+    # Non-root (V1 rectification):
+    # the wrapper creates the
+    # generated password file in
+    # the app data folder (which
+    # the installer gives to the
+    # image's unprivileged
+    # appuser, uid 100, gid 101)
+    # and the Domain Locker
+    # server itself runs as
+    # appuser, the image's own
+    # USER, never as root.
+    user: "100:101"
     entrypoint:
       - /bin/sh
       - -c
@@ -151,7 +150,6 @@ services:
           printf 'Aa1%s\n' "$(od -An -N12 -tx1 /dev/urandom | tr -d ' \n')" > /config/auth-password.txt
         fi
         chmod 600 /config/auth-password.txt
-        chown 100:101 /data /config /config/auth-password.txt || true
         DL_AUTH_PASSWORD="$(cat /config/auth-password.txt)"
         export DL_AUTH_PASSWORD
         DL_ENV_TYPE=selfHosted
@@ -159,7 +157,7 @@ services:
         unset SUPABASE_URL SUPABASE_ANON_KEY DL_SUPABASE_PROJECT DL_PG_HOST DL_PG_PORT DL_PG_USER DL_PG_PASSWORD DL_PG_NAME DL_DEMO_USER DL_DEMO_PASS DL_API_KEY
         HOME=/home/appuser
         export HOME
-        exec su -m -s /bin/sh appuser -c 'exec /bin/sh ./start.sh'
+        exec /bin/sh ./start.sh
     # Healthcheck: the image ships
     # wget (upstream Dockerfile
     # installs it for exactly this
